@@ -90,7 +90,7 @@ export type Config<
 // ---------------- compose --------------------------
 
 /** Anything a compose file lists: a resource, or another compose file to include whole. */
-export type Item = Resource<Kind, any, any, any> | Compose<any, any, any>
+export type Item = Resource<Kind, any, any, never> | Compose<any, any, any>
 
 /** The resources an item contributes. */
 type Local<I> = I extends Compose<infer R, any, any> ? R : I extends Resource<any, any, any, any> ? I : never
@@ -108,7 +108,10 @@ export type Compose<R extends Resource = Resource, N extends string = string, C 
   readonly name: N
   /** Every resource, with included compose files flattened in. */
   readonly items: readonly Resource[]
-  /** A method, like `Resource.def`, so a compose file needing context is still a `Compose`. */
+  /**
+   * A method, like `Resource.def`, so a compose file needing context is still a `Compose`.
+   * `C` is the union of its items' contexts; `Resolve` needs a context meeting every one.
+   */
   [CONTEXT]?(cx: C): void
 }
 
@@ -122,7 +125,11 @@ type ContextOf<I> = I extends Item
       : never
   : never
 
-type Cx<I> = Compute<Intersect<ContextOf<I>>>
+/**
+ * Kept a union: intersecting here is quadratic in the number of distinct context types, and
+ * every compose file would pay for it. `Resolve` checks each one instead.
+ */
+type Cx<I> = ContextOf<I>
 export const Compose = <const N extends string, const I extends readonly Item[]>(
   name: N,
   items: I,
@@ -154,8 +161,19 @@ type Compute<T> = { [K in keyof T]: T[K] } & {}
 /** A compose file. `name` is the project name, which the generated types predate. */
 export type Spec = D.ComposeSpecification & { name: string }
 
-/** Evaluate every definition into a plain compose file — `JSON.stringify` it and it is valid YAML. */
-export const Resolve = async <C>(compose: Compose<any, any, C>, cx: C): Promise<Spec> => {
+/** The contexts in `C` that `X` does not meet. */
+type Unmet<X, C> = C extends unknown ? (X extends C ? never : C) : never
+
+/**
+ * Evaluate every definition into a plain compose file — `JSON.stringify` it and it is valid YAML.
+ *
+ * `cx` is checked against each context the compose file needs, one at a time. Only when one is
+ * unmet is the full intersection built, so the error names everything `cx` must have.
+ */
+export const Resolve = async <C, X>(
+  compose: Compose<any, any, C>,
+  cx: [Unmet<X, C>] extends [never] ? X : Compute<Intersect<C>>,
+): Promise<Spec> => {
   const values = await Promise.all(
     compose.items.map(async (r) => {
       try {

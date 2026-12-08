@@ -58,19 +58,22 @@ test('types: a compose file needs the intersection of its items’ contexts', ()
   const S = Ship.Compose('s', [S1, S2, S3])
 
   expectTypeOf(S3).toEqualTypeOf<Ship.Service<'s3', { image: 's3'; command: string[] }, {}>>()
-  expectTypeOf(Ship.Resolve<{ image: string; foo: string }>).toBeCallableWith(S, { image: 'a', foo: 'b' })
+  void Ship.Resolve(S, { image: 'a', foo: 'b' })
   // @ts-expect-error — `foo` is missing
   Ship.Resolve(S, { image: 'a' })
 
   // Nested compose files carry their context along.
   const outer = Ship.Compose('outer', [S, Ship.Service('o', (cx: { bar: number }) => ({ image: `${cx.bar}` }))])
-  expectTypeOf(Ship.Resolve<{ image: string; foo: string; bar: number }>).toBeCallableWith(outer, {
-    image: 'a',
-    foo: 'b',
-    bar: 1,
-  })
+  void Ship.Resolve(outer, { image: 'a', foo: 'b', bar: 1 })
+  // @ts-expect-error — `bar` is wrong
+  Ship.Resolve(outer, { image: 'a', foo: 'b', bar: '1' })
   // @ts-expect-error — `bar` is missing
   Ship.Resolve(outer, { image: 'a', foo: 'b' })
+
+  // A resource written inline in the list still adds no context of its own, and erases none.
+  const inline = Ship.Compose('inline', [S1, Ship.Volume('v', () => ({}))])
+  // @ts-expect-error — `image` is missing
+  Ship.Resolve(inline, {})
 })
 
 test('types: groups are keyed by resource name', () => {
