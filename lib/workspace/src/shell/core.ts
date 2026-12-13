@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import log from '@lickle/trace/log'
 
 export type ShellOptions = {
@@ -52,9 +52,75 @@ export class ShellError extends Error {
   }
 }
 
+/**
+ * A running command: await it for the outcome, or reach the child while it is still running.
+ *
+ * Only the object a runner returns carries the child. `then`, `catch`, `finally` and returning
+ * it from an `async` function all give a plain promise.
+ *
+ * @example
+ * ```ts
+ * const server = run('node', ['server.js'])
+ * server.stdout?.on('data', (chunk: Buffer) => process.stdout.write(chunk))
+ * server.kill()
+ * const { signal } = await server
+ * ```
+ */
+export class ShellProcess<T> implements Promise<T> {
+  /** The underlying Node child process. */
+  readonly child: ChildProcess
+  readonly #outcome: Promise<T>
+
+  constructor(child: ChildProcess, outcome: Promise<T>) {
+    this.child = child
+    this.#outcome = outcome
+  }
+
+  /** Process id, or `undefined` when the child could not be started. */
+  get pid() {
+    return this.child.pid
+  }
+
+  /** Live stdout, or `null` when inherited. What is read here is still captured. */
+  get stdout() {
+    return this.child.stdout
+  }
+
+  /** Live stderr, or `null` when inherited. What is read here is still captured. */
+  get stderr() {
+    return this.child.stderr
+  }
+
+  /** Signal the child. Returns `false` when there was nothing left to signal. */
+  kill(signal?: NodeJS.Signals) {
+    return this.child.kill(signal)
+  }
+
+  /** {@link then}, but the result still carries the child. */
+  map<U>(on_value: (value: T) => U | PromiseLike<U>, on_error?: (reason: unknown) => U | PromiseLike<U>) {
+    return new ShellProcess<U>(this.child, this.#outcome.then(on_value, on_error))
+  }
+
+  then<A = T, B = never>(on_value?: ((value: T) => A | PromiseLike<A>) | null, on_error?: ((reason: any) => B | PromiseLike<B>) | null) {
+    return this.#outcome.then(on_value, on_error)
+  }
+
+  catch<B = never>(on_error?: ((reason: any) => B | PromiseLike<B>) | null) {
+    return this.#outcome.catch(on_error)
+  }
+
+  finally(on_settled?: (() => void) | null) {
+    return this.#outcome.finally(on_settled)
+  }
+
+  get [Symbol.toStringTag]() {
+    return 'ShellProcess'
+  }
+}
+
 const l = log.target('workspace:shell')
 
-export const runSpawned = (cmd: string, args: string[], options: ShellOptions = {}): Promise<ShellResult> => {
+export const runSpawned = (cmd: string, args: string[], options: ShellOptions = {}): ShellProcess<ShellResult> => {
   const { cwd, env, input, timeout, signal = 'SIGTERM', stdio = 'pipe' } = options
   const sp = l.span.trace('shell', { cmd, args, cwd, stdio })
   l.debug(`${cmd} ${args.join(' ')}`)
@@ -76,14 +142,16 @@ export const runSpawned = (cmd: string, args: string[], options: ShellOptions = 
   // Close a piped stdin: a command that reads it (a pager, an editor, a credential
   // prompt) would otherwise hang forever with no terminal to type into. An inherited
   // stdin is the parent's and is left alone.
-  if (input !== undefined) proc.stdin?.end(input)
-  else proc.stdin?.end()
+  // A child may exit, or be killed, before it has read all of `input`. The broken pipe is
+  // not a failure of its own, and unhandled it would take the parent down.
+  proc.stdin?.on('error', () => {})
+  proc.stdin?.end(input)
 
   const timer = timeout === undefined ? undefined : setTimeout(() => proc.kill(signal), timeout)
 
   const join = (buffers: Buffer[]) => Buffer.concat(buffers).toString('utf-8').trim()
 
-  return new Promise<ShellResult>((resolve, reject) => {
+  const outcome = new Promise<ShellResult>((resolve, reject) => {
     proc.on('close', (code, killed) => {
       sp.setFields({ code, signal: killed })
       resolve({ cmd, args, stdout: join(stdout), stderr: join(stderr), code, signal: killed })
@@ -93,6 +161,8 @@ export const runSpawned = (cmd: string, args: string[], options: ShellOptions = 
     clearTimeout(timer)
     sp.end()
   })
+
+  return new ShellProcess(proc, outcome)
 }
 
 /**
@@ -105,16 +175,16 @@ export const runSpawned = (cmd: string, args: string[], options: ShellOptions = 
  * @internal Exported only because the runners' public types name it.
  */
 export interface ShellMacro<R> {
-  (cmd: string, args?: string[], options?: ShellOptions): Promise<R>
-  (t: TemplateStringsArray, ...args: unknown[]): Promise<R>
+  (cmd: string, args?: string[], options?: ShellOptions): ShellProcess<R>
+  (t: TemplateStringsArray, ...args: unknown[]): ShellProcess<R>
   (options: ShellOptions): ShellMacro<R>
 }
 
 export const ShellMacro = <R>(cb: Runner<R>): ShellMacro<R> => {
-  const f = (t: unknown, ...rest: any[]): Promise<R> | ShellMacro<R> => {
+  const f = (t: unknown, ...rest: any[]): ShellProcess<R> | ShellMacro<R> => {
     if (is_template(t)) {
       const [cmd, ...args] = parse_template(t, rest)
-      if (!cmd) return Promise.reject(new TypeError('shell: empty command'))
+      if (!cmd) throw new TypeError('shell: empty command')
       return cb(cmd, args, {})
     }
     if (typeof t === 'string') return cb(t, rest[0] ?? [], rest[1] ?? {})
@@ -161,4 +231,4 @@ const parse_template = (t: TemplateStringsArray, vals: unknown[]): string[] => {
 
 const is_template = (t: unknown): t is TemplateStringsArray => t !== null && typeof t === 'object' && 'raw' in t
 
-type Runner<R> = (cmd: string, args: string[], options: ShellOptions) => Promise<R>
+type Runner<R> = (cmd: string, args: string[], options: ShellOptions) => ShellProcess<R>

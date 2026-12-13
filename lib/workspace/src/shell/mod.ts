@@ -1,6 +1,6 @@
-import { runSpawned, ShellError, ShellMacro, type ShellOptions, type ShellResult } from './core.ts'
+import { runSpawned, ShellError, ShellMacro } from './core.ts'
 
-export type { ShellOptions, ShellResult, ShellMacro } from './core.ts'
+export type { ShellOptions, ShellResult, ShellMacro, ShellProcess } from './core.ts'
 export { ShellError } from './core.ts'
 
 /**
@@ -11,19 +11,19 @@ export { ShellError } from './core.ts'
 export const run = ShellMacro(runSpawned)
 
 /** Run a command, throwing a {@link ShellError} unless it exits zero. */
-export const sh = ShellMacro((cmd: string, args: string[], options: ShellOptions = {}): Promise<ShellResult> =>
-  runSpawned(cmd, args, options).then((r) => {
+export const sh = ShellMacro((cmd, args, options) =>
+  runSpawned(cmd, args, options).map((r) => {
     if (r.code !== 0) throw new ShellError(r)
     return r
   }),
 )
 
 /** Run a command and return its trimmed stdout, throwing unless it exits zero. */
-export const sho = ShellMacro((cmd, args, options) => sh(cmd, args, options).then((r) => r.stdout))
+export const sho = ShellMacro((cmd, args, options) => sh(cmd, args, options).map((r) => r.stdout))
 
 /** Run a command and report only whether it succeeded. Never throws for a failed command. */
 export const ok = ShellMacro((cmd, args, options) =>
-  runSpawned(cmd, args, options).then(
+  runSpawned(cmd, args, options).map(
     (r) => r.code === 0,
     () => false,
   ),
