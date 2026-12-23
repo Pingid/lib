@@ -31,7 +31,10 @@ const publish = c.cmd({
   name: 'publish',
   description: 'Build source and publish to dev release branch',
   options: {
-    branch: c.str({ description: 'The branch to push the build to' }),
+    branch: c.str({
+      description: 'The branch to push the build to',
+      complete: async () => (await Repo.discover()).branches(),
+    }),
   },
   handle: async ({ branch = 'pkg' }) => {
     const repo = await Repo.discover()

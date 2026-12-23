@@ -66,7 +66,8 @@ export class Cli<C extends Struct = {}> {
     // Outside the `try`: the callback never throws, and must not reach `fail`, which would
     // print to stderr and exit non-zero — indistinguishable from a missing binary.
     if (argv[0] === MARKER) {
-      return callback(this.root, argv.slice(1), { out: this.out, version: this.config.version !== undefined })
+      const version = this.config.version !== undefined
+      return callback(this.root, argv.slice(1), { out: this.out, err: this.config.err, version })
     }
 
     try {

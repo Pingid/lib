@@ -133,7 +133,7 @@ const driver = (fn: string, dynamic: boolean): string => {
   # \`at\` not \`path\`: zsh ties \`path\` to \`PATH\`, and a local blanks it for the callback.
   local cur w at pending i slot head norm
   local takes slots variadic spec mode${dynamic ? ' dirty terminated escape' : ''}
-  local -a cw cmdv cmdd flagv flagd outv outd
+  local -a cw cmdv cmdd flagv flagd outv outd dirv dird
 
   cw=("\${(@)words[2,CURRENT]}")
   (( \${#cw} == 0 )) && cw=('')
@@ -177,14 +177,24 @@ ${branch}if [[ -n "$pending" ]]; then
     fi
   fi
 
-  if [[ "$mode" == dir ]]; then
+  # A path behind \`--flag=\` is still zsh's to complete, once the flag is set aside.
+  if (( ! \${#outv} )) && [[ "$cur" == -*=* ]] && compset -P '*='; then
+    _files
+  elif [[ "$mode" == dir ]]; then
     _files -/
   elif [[ "$mode" == file ]]; then
     _files
   elif (( \${#outv} )); then
     # \`-Q\` because the values are already the exact text to insert; \`_describe\` is
     # avoided because it splits on ':' and descriptions carry '(default: 3)'.
-    compadd -Q -d outd -a outv
+    # A value ending in \`/\` has more below it: no space, so the next TAB can descend.
+    for (( i = \${#outv}; i > 0; i-- )); do
+      [[ "\${outv[i]}" == */ ]] || continue
+      dirv=("\${outv[i]}" $dirv); dird=("\${outd[i]}" $dird)
+      outv[i]=(); outd[i]=()
+    done
+    (( \${#dirv} )) && compadd -Q -S '' -d dird -a dirv
+    (( \${#outv} )) && compadd -Q -d outd -a outv
   else
     _default
   fi

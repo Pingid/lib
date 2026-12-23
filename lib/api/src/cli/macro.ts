@@ -164,8 +164,13 @@ export const list: {
 } = (first?: any, second?: any) => {
   const declared = isValue(first)
   const items = declared ? toSchema(first) : Type.String()
+  const options = declared ? second : first
 
-  return field(Type.Array(items), declared ? second : first)
+  // A schema cannot carry a function, so an item's source moves up to the list here.
+  const complete = declared ? (first as Macro.Field).complete : undefined
+  if (complete === undefined) return field(Type.Array(items), options)
+
+  return field(Type.Array(items), { complete, ...(typeof options === 'string' ? { description: options } : options) })
 }
 
 /**
@@ -186,7 +191,8 @@ export const cmd = <const N extends string, const A extends Macro.Args, R>(
     properties[key] = present(value, schema) ? schema : Type.Optional(schema)
     if ((value as Macro.Field).positional) positional.push(key)
 
-    const source = (value as Macro.Field).complete
+    // The JSON literal form keeps its `items`, so a list's source may still be on those.
+    const source = (value as Macro.Field).complete ?? (value as { items?: Macro.Field }).items?.complete
     if (source !== undefined) sources[key] = source
   }
 

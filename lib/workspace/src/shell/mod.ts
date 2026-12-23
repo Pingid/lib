@@ -34,4 +34,4 @@ export const ok = ShellMacro((cmd, args, options) =>
  * can prompt for input. The result carries the status but no output. For the other runners
  * on inherited streams, pass the option: `Shell.run({ stdio: 'inherit' })`.
  */
-export const io = ShellMacro((cmd, args, options) => sh(cmd, args, { ...options, stdio: 'inherit' }))
+export const io = ShellMacro((cmd, args, options) => sh(cmd, args, { stdio: 'inherit', ...options }))

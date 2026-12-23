@@ -23,7 +23,7 @@ const tree = (): Cmd.Node =>
 
 const wire = async (argv: string[], options = {}): Promise<string> => {
   const out = new Sink()
-  await callback(tree(), argv, { ...options, out })
+  await callback(tree(), argv, { err: new Sink(), ...options, out })
   return out.value
 }
 
@@ -55,13 +55,22 @@ describe('callback', () => {
     expect(await wire(['--', '-'])).not.toContain('--version')
   })
 
+  test('reports a thrown source on stderr, leaving the wire clean', async () => {
+    const out = new Sink()
+    const err = new Sink()
+    await callback(tree(), ['--', 'boom', '--x', ''], { out, err })
+
+    expect(out.value).toBe(':default\n')
+    expect(err.value).toContain('completion failed: Error: boom')
+  })
+
   test('a thrown source degrades to the filename fallback', async () => {
     expect(await wire(['--', 'boom', '--x', ''])).toBe(':default\n')
   })
 
   test('always resolves 0, so a driver can tell it apart from a missing binary', async () => {
     const out = new Sink()
-    expect(await callback(tree(), ['--', 'boom', '--x', ''], { out })).toBe(0)
+    expect(await callback(tree(), ['--', 'boom', '--x', ''], { out, err: new Sink() })).toBe(0)
   })
 })
 

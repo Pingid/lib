@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { resolve, site } from './resolve.ts'
 import { Arg } from '../arg.ts'
 import { Cmd } from '../cmd.ts'
+import c from '../macro.ts'
 
 const tree = (): Cmd.Node =>
   Cmd.build('app')
@@ -238,4 +239,25 @@ describe('never throws', () => {
       await expect(resolve(root, line), line.join('|')).resolves.toBeDefined()
     }
   })
+})
+
+describe('c.cmd sources', () => {
+  const dynamic = () => ['aa', 'bb']
+  const root = c.cmd({
+    name: 'app',
+    options: {
+      listed: c.list(c.str({ complete: dynamic })),
+      literal: { type: 'array', items: { type: 'string', complete: dynamic } },
+      rest: c.list(c.str({ complete: dynamic }), { positional: true }),
+    },
+    handle: () => {},
+  })
+
+  test.each([['--listed', ''], ['--literal', ''], [''], ['x', '']])(
+    'reads a list item source: %s %s',
+    async (...words) => {
+      const { items } = await resolve(root, words)
+      expect(items.map((item) => item.value)).toEqual(['aa', 'bb'])
+    },
+  )
 })

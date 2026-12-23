@@ -205,6 +205,8 @@ describe.runIf(has('bash'))('bash callback', () => {
       harness,
       [
         `source ${path}`,
+        // Set as an interactive shell has it; a script gets no readline to do it.
+        `COMP_WORDBREAKS=$' \\t\\n"\\'><=;|&(:'`,
         `COMP_WORDS=(${quoted})`,
         `COMP_CWORD=${cw.length - 1}`,
         `COMPREPLY=()`,
@@ -217,11 +219,14 @@ describe.runIf(has('bash'))('bash callback', () => {
   }
 
   test('rejoins a `=`-shattered word and hands the whole line to the callback', () => {
-    expect(complete(['app', 'build', '--env', '=', 'x'], wire('--env=xa', '--env=xb'))).toEqual([
-      '--env=xa',
-      '--env=xb',
-    ])
+    expect(complete(['app', 'build', '--env', '=', 'x'], wire('--env=xa', '--env=xb'))).toEqual(['xa', 'xb'])
     expect(argv()).toBe('__complete -- build --env=x')
+  })
+
+  // readline keeps everything up to the `=` on the line, so repeating it doubles the flag.
+  test('inserts only what follows a word break', () => {
+    expect(complete(['app', 'build', '--env', '='], wire('--env=dev', '--env=prod'))).toEqual(['dev', 'prod'])
+    expect(complete(['app', 'checkout', '--branch', '=', 'a', ':', 'b'], wire('--branch=a:bc'))).toEqual(['bc'])
   })
 
   test('a dynamic spec escapes even though the word shape is ordinary', () => {

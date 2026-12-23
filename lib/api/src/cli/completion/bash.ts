@@ -183,8 +183,22 @@ ${branch}if [[ -n "$pending" ]]; then
     COMPREPLY=( $(compgen -W "$spec" -- "$cur") )
   fi
 
-  # bash-completion only; without it a candidate containing ':' completes twice over.
-  type __ltrim_colon_completions >/dev/null 2>&1 && __ltrim_colon_completions "$cur"
+  # readline replaces only what follows its last word break, so a candidate must not repeat
+  # what stays on the line: \`--env=\` would otherwise become \`--env=--env=dev\`.
+  head=''
+  for w in '=' ':'; do
+    [[ "$COMP_WORDBREAKS" == *"$w"* && "$cur" == *"$w"* ]] || continue
+    norm="\${cur%"\${cur##*"$w"}"}"
+    (( \${#norm} > \${#head} )) && head="$norm"
+  done
+  if [[ -n "$head" ]]; then
+    for (( i = 0; i < \${#COMPREPLY[@]}; i++ )); do COMPREPLY[i]="\${COMPREPLY[i]#"$head"}"; done
+  fi
+
+  # A value ending in \`/\` has more below it, so hold the space back. bash 3.2 cannot.
+  if (( \${#COMPREPLY[@]} == 1 )) && [[ "\${COMPREPLY[0]}" == */ ]]; then
+    compopt -o nospace 2>/dev/null
+  fi
   return 0
 }`
 }

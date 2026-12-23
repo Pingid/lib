@@ -36,6 +36,8 @@ export declare namespace Resolve {
     site: Site
     items: Arg.Item[]
     directive: Directive
+    /** What a source threw. The candidates are empty when this is set. */
+    error?: unknown
   }
 }
 
@@ -127,8 +129,8 @@ export const resolve = async (
     const prefixed = found.prefix ? items.map((item) => ({ ...item, value: `${found.prefix}${item.value}` })) : items
 
     return { site: found, items: prefixed, directive: directive(found, prefixed) }
-  } catch {
-    return { site: found, items: [], directive: 'default' }
+  } catch (error) {
+    return { site: found, items: [], directive: 'default', error }
   }
 }
 

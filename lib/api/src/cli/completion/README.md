@@ -69,8 +69,17 @@ values because the line is mid-edit and cannot be strictly parsed; promising the
 signature that could not be honoured. Members are only ever added, so a source written today
 keeps compiling.
 
-A source that throws, rejects, or returns a value containing a tab or newline degrades to
-"offer nothing" rather than wedging the TAB key.
+A source that throws or rejects degrades to "offer nothing" rather than wedging the TAB
+key, and a value containing a tab or newline is dropped. The error is written to stderr,
+which the scripts discard, so run the callback by hand to see it:
+
+```bash
+app __complete -- deploy --env ''
+```
+
+A source runs as soon as the CLI dispatches, so anything it reads must be declared above
+the `.run()` call. A `function` declaration is safe below it, a `const` is not. Printing to
+stdout from a source adds lines to the candidate list.
 
 `Arg` is built to be declared once and reused across commands, so a source can also be
 attached per command — and this is the only route for args that came from a schema, since
@@ -115,8 +124,9 @@ The driver escapes to it when the baked table cannot answer correctly:
 It does **not** escape merely because the table produced nothing — that would spawn a
 process on every unproductive TAB.
 
-Values are prefixed by the callback, so a driver inserts them verbatim: completing
-`--env=d` yields `--env=dev`, not `dev`. The exception is a path source behind a prefix,
+Values are prefixed by the callback: completing `--env=d` yields `--env=dev`, not `dev`.
+zsh and fish insert that verbatim; bash strips what readline keeps on the line, up to the
+last `=` or `:`. The exception is a path source behind a prefix,
 where the callback emits `:default` and lets the shell complete the word — it knows the real
 word boundary and we do not.
 
